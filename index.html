@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<title>Flowpaint — a painting studio where the brush is a current</title>
+<style>
+  :root{
+    --panel: rgba(13,18,16,.88);
+    --panel-edge: rgba(140,220,185,.16);
+    --ink:#e8e4d8;
+    --ink-dim:#8a9a93;
+    --jade:#37e0a0;
+    --jade-deep:#17b978;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; }
+  body{
+    height:100dvh;
+    overflow:hidden;
+    background:#0b0e10;
+    color:var(--ink);
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select:none; user-select:none;
+    -webkit-touch-callout:none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #stage{ position:fixed; inset:0; }
+  canvas#art{
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    display:block;
+    touch-action:none;
+    cursor:crosshair;
+  }
+
+  /* ---------- top bar ---------- */
+  #topbar{
+    position:absolute; top:0; left:0; right:0;
+    display:flex; align-items:center; justify-content:space-between;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 8px;
+    pointer-events:none;
+    z-index:5;
+  }
+  #brand{
+    pointer-events:none;
+    line-height:1;
+    text-shadow:0 2px 14px rgba(0,0,0,.8);
+  }
+  #brand .name{
+    font-weight:800; letter-spacing:.22em; font-size:17px;
+    color:var(--ink);
+  }
+  #brand .name em{ font-style:normal; color:var(--jade); }
+  #brand .tag{
+    margin-top:4px; font-size:10px; letter-spacing:.14em;
+    color:var(--ink-dim); text-transform:uppercase;
+  }
+  #palettes{
+    pointer-events:auto;
+    display:flex; gap:8px; align-items:center;
+    background:var(--panel);
+    border:1px solid var(--panel-edge);
+    border-radius:999px;
+    padding:6px 8px;
+    backdrop-filter: blur(10px);
+  }
+  .pal-dot{
+    width:26px; height:26px; border-radius:50%;
+    border:2px solid transparent;
+    cursor:pointer; flex:0 0 auto;
+    outline:none;
+    transition: transform .15s ease, border-color .15s ease;
+  }
+  .pal-dot:active{ transform:scale(.9); }
+  .pal-dot.active{ border-color:var(--ink); transform:scale(1.08); }
+
+  /* ---------- hint ---------- */
+  #hint{
+    position:absolute; left:50%; top:38%;
+    transform:translate(-50%,-50%);
+    text-align:center;
+    pointer-events:none;
+    z-index:4;
+    opacity:0;
+    transition:opacity .8s ease;
+    text-shadow:0 2px 18px rgba(0,0,0,.9);
+  }
+  #hint.show{ opacity:1; }
+  #hint .big{ font-size:22px; font-weight:700; letter-spacing:.04em; }
+  #hint .small{ margin-top:6px; font-size:12px; color:var(--ink-dim); letter-spacing:.12em; text-transform:uppercase; }
+
+  /* ---------- bottom toolbar ---------- */
+  #toolbar{
+    position:absolute; left:0; right:0; bottom:0;
+    z-index:6;
+    background:var(--panel);
+    border-top:1px solid var(--panel-edge);
+    backdrop-filter: blur(14px);
+    padding: 10px 10px max(34px, calc(10px + env(safe-area-inset-bottom)));
+    display:flex; flex-direction:column; gap:8px;
+  }
+  .row{
+    display:flex; align-items:center; gap:8px;
+    overflow-x:auto; overflow-y:hidden;
+    scrollbar-width:none;
+    -webkit-overflow-scrolling:touch;
+  }
+  .row::-webkit-scrollbar{ display:none; }
+  .group{
+    display:flex; align-items:center; gap:4px;
+    background:rgba(255,255,255,.045);
+    border:1px solid rgba(255,255,255,.06);
+    border-radius:12px;
+    padding:4px;
+    flex:0 0 auto;
+  }
+  .group .glabel{
+    font-size:9px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--ink-dim); padding:0 4px 0 6px; white-space:nowrap;
+  }
+  button{
+    font-family:inherit;
+    color:var(--ink);
+    background:transparent;
+    border:1px solid transparent;
+    border-radius:9px;
+    padding:8px 11px;
+    font-size:12.5px; font-weight:600; letter-spacing:.02em;
+    cursor:pointer; white-space:nowrap;
+    transition: background .15s ease, color .15s ease, transform .1s ease;
+  }
+  button:active{ transform:scale(.95); }
+  button.seg.active{
+    background:var(--jade-deep);
+    color:#06110c;
+  }
+  button.act{
+    background:rgba(255,255,255,.07);
+    border-color:rgba(255,255,255,.09);
+  }
+  button.act.primary{
+    background:var(--jade-deep); color:#06110c; border-color:transparent;
+  }
+  button:disabled{ opacity:.35; cursor:default; }
+  .slider-wrap{
+    display:flex; align-items:center; gap:7px;
+    flex:0 0 auto;
+    background:rgba(255,255,255,.045);
+    border:1px solid rgba(255,255,255,.06);
+    border-radius:12px;
+    padding:6px 10px;
+  }
+  .slider-wrap label{
+    font-size:9px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--ink-dim); white-space:nowrap;
+  }
+  input[type=range]{
+    -webkit-appearance:none; appearance:none;
+    width:84px; height:4px; border-radius:2px;
+    background:rgba(255,255,255,.18);
+    outline:none; cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; appearance:none;
+    width:18px; height:18px; border-radius:50%;
+    background:var(--jade);
+    border:2px solid #06110c;
+    box-shadow:0 1px 6px rgba(0,0,0,.5);
+  }
+  input[type=range]::-moz-range-thumb{
+    width:16px; height:16px; border-radius:50%;
+    background:var(--jade); border:2px solid #06110c;
+  }
+
+  /* ---------- confirm sheet ---------- */
+  #confirm{
+    position:absolute; inset:0; z-index:20;
+    display:none;
+    align-items:center; justify-content:center;
+    background:rgba(4,6,5,.55);
+    backdrop-filter: blur(3px);
+  }
+  #confirm.show{ display:flex; }
+  #confirm .card{
+    background:#131a17;
+    border:1px solid var(--panel-edge);
+    border-radius:16px;
+    padding:20px;
+    width:min(300px, calc(100vw - 48px));
+    text-align:center;
+    box-shadow:0 18px 50px rgba(0,0,0,.6);
+  }
+  #confirm .card h3{ font-size:16px; margin-bottom:6px; }
+  #confirm .card p{ font-size:12.5px; color:var(--ink-dim); margin-bottom:16px; }
+  #confirm .card .btns{ display:flex; gap:8px; }
+  #confirm .card .btns button{ flex:1; padding:11px; }
+  #confirmYes{ background:#b3402a; color:#fff; }
+  #confirmNo{ background:rgba(255,255,255,.08); }
+
+  #toast{
+    position:absolute; left:50%; bottom:150px;
+    transform:translateX(-50%) translateY(8px);
+    background:var(--panel);
+    border:1px solid var(--panel-edge);
+    color:var(--ink);
+    font-size:12px; font-weight:600;
+    padding:8px 14px; border-radius:999px;
+    opacity:0; pointer-events:none;
+    transition:opacity .3s ease, transform .3s ease;
+    z-index:15; white-space:nowrap;
+  }
+  #toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+
+  #credit{
+    position:absolute; right:12px; top: calc(52px + env(safe-area-inset-top));
+    font-size:9.5px; letter-spacing:.08em;
+    color:rgba(232,228,216,.38);
+    z-index:3; pointer-events:none;
+    text-shadow:0 1px 8px rgba(0,0,0,.8);
+  }
+  @media (max-width:480px){
+    #brand .name{ font-size:15px; }
+    #brand .tag{ display:none; }
+    #credit{ display:none; }
+    input[type=range]{ width:64px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="art"></canvas>
+
+  <div id="topbar">
+    <div id="brand">
+      <div class="name">FLOW<em>PAINT</em></div>
+      <div class="tag">the brush is a current</div>
+    </div>
+    <div id="palettes" role="group" aria-label="Palettes"></div>
+  </div>
+  <div id="credit">A Jade Static Builds project, built with Muse.</div>
+
+  <div id="hint">
+    <div class="big">Tap to paint</div>
+    <div class="small">the current does the rest</div>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="toolbar">
+    <div class="row">
+      <div class="group" role="group" aria-label="Brush">
+        <span class="glabel">Brush</span>
+        <button class="seg" data-brush="flow">Flow</button>
+        <button class="seg" data-brush="glow">Glow</button>
+        <button class="seg" data-brush="grain">Grain</button>
+      </div>
+      <div class="group" role="group" aria-label="Symmetry">
+        <span class="glabel">Symmetry</span>
+        <button class="seg" data-sym="off">Off</button>
+        <button class="seg" data-sym="mirror">Mirror</button>
+        <button class="seg" data-sym="k6">Kaleido 6</button>
+        <button class="seg" data-sym="k12">Kaleido 12</button>
+      </div>
+      <div class="group">
+        <button class="act" id="stirBtn" title="Re-seed the current">🌊 Stir</button>
+        <button class="act primary" id="surpriseBtn" title="Auto-paint a composition">✨ Surprise me</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="slider-wrap">
+        <label for="sizeSlider">Size</label>
+        <input type="range" id="sizeSlider" min="2" max="60" step="1">
+      </div>
+      <div class="slider-wrap">
+        <label for="flowSlider">Flow</label>
+        <input type="range" id="flowSlider" min="0" max="100" step="1">
+      </div>
+      <div class="slider-wrap">
+        <label for="speedSlider">Speed</label>
+        <input type="range" id="speedSlider" min="0" max="100" step="1">
+      </div>
+      <div class="group">
+        <button class="act" id="undoBtn">↩ Undo</button>
+        <button class="act" id="clearBtn">Clear</button>
+        <button class="act primary" id="exportBtn">Export PNG</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="confirm">
+    <div class="card">
+      <h3>Clear the canvas?</h3>
+      <p>This wipes the painting. You can undo it once if you change your mind.</p>
+      <div class="btns">
+        <button id="confirmNo">Keep it</button>
+        <button id="confirmYes">Clear</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================================================
+   FLOWPAINT — generative painting studio
+   The canvas hides a living flow field (seeded value-noise,
+   animated). Strokes are advected along the field, so every
+   mark becomes flowing, marbled ribbons. All procedural math;
+   the export is the exact canvas pixels, full resolution.
+   ============================================================ */
+
+// === CORE MATH BEGIN ===
+// Deterministic RNG (mulberry32)
+function makeRng(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Seeded 2D value noise with smooth (smoothstep) interpolation + fBm.
+function makeNoise(seed){
+  function hash(ix, iy){
+    let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed|0, 974634);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function smooth(t){ return t * t * (3 - 2 * t); }
+  function noise2(x, y){
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const sx = smooth(fx), sy = smooth(fy);
+    const v00 = hash(ix, iy),     v10 = hash(ix + 1, iy);
+    const v01 = hash(ix, iy + 1), v11 = hash(ix + 1, iy + 1);
+    const top = v00 + (v10 - v00) * sx;
+    const bot = v01 + (v11 - v01) * sx;
+    return top + (bot - top) * sy; // 0..1
+  }
+  function fbm(x, y, octaves){
+    let sum = 0, amp = 0.5, freq = 1, norm = 0;
+    for (let o = 0; o < octaves; o++){
+      sum += amp * noise2(x * freq, y * freq);
+      norm += amp;
+      amp *= 0.5; freq *= 2.03;
+    }
+    return sum / norm; // 0..1
+  }
+  return { noise2, fbm };
+}
+
+// Symmetry: returns the list of transformed copies of point (x,y)
+// around centre (cx,cy). Modes: 'off' | 'mirror' | 'k6' | 'k12'.
+// The returned order is consistent between calls, so segment
+// endpoints transformed separately zip together correctly.
+function pointTransforms(x, y, mode, cx, cy){
+  const pts = [[x, y]];
+  if (mode === 'mirror'){
+    pts.push([cx - (x - cx), y]);
+  } else if (mode === 'k6' || mode === 'k12'){
+    const n = mode === 'k6' ? 6 : 12;
+    const dx = x - cx, dy = y - cy;
+    const r = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    for (let k = 1; k < n; k++){
+      const ang = a + (Math.PI * 2 * k) / n;
+      pts.push([cx + r * Math.cos(ang), cy + r * Math.sin(ang)]);
+    }
+    for (let k = 0; k < n; k++){
+      const ang = -a + (Math.PI * 2 * k) / n;
+      pts.push([cx + r * Math.cos(ang), cy + r * Math.sin(ang)]);
+    }
+  }
+  return pts;
+}
+
+// Bounded undo stack of snapshots (any payload type).
+class UndoStack {
+  constructor(limit){ this.limit = limit; this.items = []; }
+  push(item){
+    this.items.push(item);
+    while (this.items.length > this.limit) this.items.shift();
+  }
+  pop(){ return this.items.pop(); }
+  get size(){ return this.items.length; }
+  clear(){ this.items.length = 0; }
+}
+// === CORE MATH END ===
+
+/* ---------------- palettes ---------------- */
+const PALETTES = [
+  { id:'jade',  name:'Jade Static', colors:['#37e0a0','#17b978','#8a9a93','#e8e4d8','#2fbf8f','#5c6f68','#b9f4dd'] },
+  { id:'ember', name:'Ember Night', colors:['#ffb347','#ff7847','#b3402a','#f5d7a1','#8a4b2a','#4a3532','#ffd9a0'] },
+  { id:'sea',   name:'Deep Sea',    colors:['#2ee6c8','#1b9aaa','#57c4ad','#eafdf8','#0f6f8f','#7fe7dc','#2a7f9e'] },
+  { id:'uv',    name:'Ultraviolet', colors:['#b388ff','#ff4fd8','#7c4dff','#e8f6ff','#4dd0e1','#d06bff','#8f7bff'] },
+];
+const BG = '#0d1210'; // deep charcoal-green gallery ground
+
+/* ---------------- state ---------------- */
+const state = {
+  brush: 'flow',
+  symmetry: 'off',
+  palette: 0,
+  size: 18,          // brush size px (css)
+  flow: 0.65,        // flow strength 0..1
+  speed: 0.35,       // field animation speed 0..1
+  colorDrift: 0,     // walks the palette as you paint
+};
+function saveSettings(){
+  try {
+    localStorage.setItem('flowpaint_settings', JSON.stringify({
+      brush: state.brush, symmetry: state.symmetry, palette: state.palette,
+      size: state.size, flow: state.flow, speed: state.speed,
+    }));
+  } catch(e){ /* storage unavailable — painting still works */ }
+}
+function loadSettings(){
+  try {
+    const raw = localStorage.getItem('flowpaint_settings');
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    if (s.brush && ['flow','glow','grain'].includes(s.brush)) state.brush = s.brush;
+    if (s.symmetry && ['off','mirror','k6','k12'].includes(s.symmetry)) state.symmetry = s.symmetry;
+    if (Number.isInteger(s.palette) && PALETTES[s.palette]) state.palette = s.palette;
+    if (typeof s.size === 'number') state.size = Math.min(60, Math.max(2, s.size));
+    if (typeof s.flow === 'number') state.flow = Math.min(1, Math.max(0, s.flow));
+    if (typeof s.speed === 'number') state.speed = Math.min(1, Math.max(0, s.speed));
+  } catch(e){ /* ignore corrupt settings */ }
+}
+loadSettings();
+
+/* ---------------- canvas setup ---------------- */
+const canvas = document.getElementById('art');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+function paintBackground(c, w, h){
+  c.fillStyle = BG;
+  c.fillRect(0, 0, w, h);
+  const g = c.createRadialGradient(w/2, h*0.42, 10, w/2, h*0.42, Math.max(w, h)*0.75);
+  g.addColorStop(0, 'rgba(120,200,165,0.055)');
+  g.addColorStop(1, 'rgba(0,0,0,0.16)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+}
+
+function resize(){
+  const w = window.innerWidth, h = window.innerHeight;
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  // preserve artwork across resize
+  let keep = null;
+  if (W > 0){
+    keep = document.createElement('canvas');
+    keep.width = canvas.width; keep.height = canvas.height;
+    keep.getContext('2d').drawImage(canvas, 0, 0);
+  }
+  W = w; H = h;
+  canvas.width = Math.round(w * DPR);
+  canvas.height = Math.round(h * DPR);
+  if (keep){
+    ctx.drawImage(keep, 0, 0, keep.width, keep.height, 0, 0, canvas.width, canvas.height);
+  } else {
+    paintBackground(ctx, canvas.width, canvas.height);
+  }
+}
+window.addEventListener('resize', resize);
+
+/* ---------------- the living current ---------------- */
+let seedA = (Math.random() * 1e9) | 0;
+let seedB = seedA;
+let noiseA = makeNoise(seedA);
+let noiseB = noiseA;
+let stirBlend = 1;            // 0..1 transition between fields on Stir
+let fieldTime = Math.random() * 1000;
+const FIELD_SCALE = 0.0016;   // per css px
+
+function fieldAngle(x, y){
+  // sample position drifts slowly with time so the current lives
+  const drift = fieldTime * 0.05;
+  const sx = x * FIELD_SCALE + drift;
+  const sy = y * FIELD_SCALE + drift * 0.6;
+  let v;
+  if (stirBlend >= 1){
+    v = noiseA.fbm(sx, sy, 3);
+  } else {
+    const va = noiseA.fbm(sx, sy, 3);
+    const vb = noiseB.fbm(sx, sy, 3);
+    v = va + (vb - va) * stirBlend;
+  }
+  // second sample adds curl-like swirl
+  const swirl = noiseA.noise2(sx * 2.7 + 40, sy * 2.7 + 9);
+  return (v * Math.PI * 3.2) + (swirl - 0.5) * 1.6 + fieldTime * 0.02;
+}
+function stir(){
+  seedB = (Math.random() * 1e9) | 0;
+  noiseB = makeNoise(seedB);
+  stirBlend = 0;
+  toast('The current shifts…');
+}
+
+/* ---------------- undo ---------------- */
+const undoStack = new UndoStack(22);
+const undoBtn = document.getElementById('undoBtn');
+function snapshotScale(){
+  const area = canvas.width * canvas.height;
+  return Math.min(1, Math.sqrt(4200000 / Math.max(1, area)));
+}
+function pushUndo(){
+  const s = snapshotScale();
+  const snap = document.createElement('canvas');
+  snap.width = Math.max(1, Math.round(canvas.width * s));
+  snap.height = Math.max(1, Math.round(canvas.height * s));
+  snap.getContext('2d').drawImage(canvas, 0, 0, snap.width, snap.height);
+  undoStack.push(snap);
+  undoBtn.disabled = false;
+}
+function doUndo(){
+  const snap = undoStack.pop();
+  if (!snap) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.drawImage(snap, 0, 0, snap.width, snap.height, 0, 0, canvas.width, canvas.height);
+  ctx.restore();
+  undoBtn.disabled = undoStack.size === 0;
+}
+undoBtn.addEventListener('click', doUndo);
+undoBtn.disabled = true;
+
+/* ---------------- drawing helpers ---------------- */
+function paletteColor(extraDrift){
+  const cols = PALETTES[state.palette].colors;
+  const t = (state.colorDrift + (extraDrift || 0)) % 1;
+  const idx = Math.floor(((t % 1) + 1) % 1 * cols.length) % cols.length;
+  return cols[idx];
+}
+function drawSymSegment(x1, y1, x2, y2, draw){
+  const cx = W / 2, cy = H / 2;
+  const a = pointTransforms(x1, y1, state.symmetry, cx, cy);
+  const b = pointTransforms(x2, y2, state.symmetry, cx, cy);
+  for (let i = 0; i < a.length; i++){
+    draw(a[i][0] * DPR, a[i][1] * DPR, b[i][0] * DPR, b[i][1] * DPR);
+  }
+}
+function drawSymDot(x, y, draw){
+  const pts = pointTransforms(x, y, state.symmetry, W / 2, H / 2);
+  for (const p of pts) draw(p[0] * DPR, p[1] * DPR);
+}
+
+/* ---------------- particles (Flow ribbons) ---------------- */
+const particles = [];
+const MAX_PARTICLES = 900;
+function spawnFlow(x, y, count, baseWidth, hueSeed){
+  for (let i = 0; i < count; i++){
+    if (particles.length >= MAX_PARTICLES) particles.shift();
+    const jx = x + (Math.random() - 0.5) * state.size * 0.9;
+    const jy = y + (Math.random() - 0.5) * state.size * 0.9;
+    particles.push({
+      x: jx, y: jy, px: jx, py: jy,
+      life: 0,
+      maxLife: 46 + Math.random() * 90,
+      width: Math.max(0.6, baseWidth * (0.35 + Math.random() * 0.75)),
+      color: paletteColor(hueSeed + Math.random() * 0.12),
+      seed: Math.random() * Math.PI * 2,
+    });
+  }
+}
+function stepParticles(){
+  const stepBase = 1.1 + state.flow * 3.4;
+  for (let i = particles.length - 1; i >= 0; i--){
+    const p = particles[i];
+    p.life++;
+    if (p.life > p.maxLife || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20){
+      particles.splice(i, 1);
+      continue;
+    }
+    const ang = fieldAngle(p.x, p.y) + Math.sin(p.seed + p.life * 0.05) * 0.15;
+    const step = stepBase * (0.7 + state.flow * 0.6);
+    p.px = p.x; p.py = p.y;
+    p.x += Math.cos(ang) * step;
+    p.y += Math.sin(ang) * step;
+    const fade = Math.sin(Math.PI * Math.min(1, p.life / p.maxLife)); // in/out
+    const alpha = 0.16 + 0.5 * fade;
+    const wdt = p.width * DPR * (0.4 + 0.6 * fade);
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = p.color;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = Math.max(0.5, wdt);
+    ctx.lineCap = 'round';
+    drawSymSegment(p.px, p.py, p.x, p.y, (ax, ay, bx, by) => {
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    });
+    ctx.restore();
+  }
+}
+
+/* ---------------- Glow + Grain (immediate brushes) ---------------- */
+let lastGlow = null;
+function glowStroke(x, y){
+  const col = paletteColor(Math.random() * 0.1);
+  const r = state.size * DPR * (0.9 + Math.random() * 0.3);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  drawSymDot(x, y, (dx, dy) => {
+    const g = ctx.createRadialGradient(dx, dy, 0, dx, dy, r);
+    g.addColorStop(0, col + 'aa');
+    g.addColorStop(0.4, col + '44');
+    g.addColorStop(1, col + '00');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill();
+  });
+  // bright core line from last point
+  if (lastGlow){
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = Math.max(1, state.size * DPR * 0.22);
+    ctx.lineCap = 'round';
+    drawSymSegment(lastGlow.x, lastGlow.y, x, y, (ax, ay, bx, by) => {
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    });
+  }
+  ctx.restore();
+  lastGlow = { x, y };
+}
+function grainStroke(x, y){
+  const n = 14 + state.size * 2;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < n; i++){
+    const ang = Math.random() * Math.PI * 2;
+    const rad = Math.pow(Math.random(), 0.6) * state.size * 0.75;
+    const gx = x + Math.cos(ang) * rad, gy = y + Math.sin(ang) * rad;
+    const col = paletteColor(Math.random() * 0.2);
+    const s = (0.6 + Math.random() * 2.1) * DPR;
+    ctx.fillStyle = col;
+    ctx.globalAlpha = 0.25 + Math.random() * 0.6;
+    drawSymDot(gx, gy, (dx, dy) => { ctx.fillRect(dx - s/2, dy - s/2, s, s); });
+  }
+  ctx.restore();
+}
+
+/* ---------------- painting input ---------------- */
+let painting = false;
+let lastPoint = null;
+const hintEl = document.getElementById('hint');
+function hideHint(){ hintEl.classList.remove('show'); }
+
+function pointerPos(e){
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function paintAt(x, y, fromDemo){
+  state.colorDrift += 0.0016;
+  if (state.brush === 'flow'){
+    spawnFlow(x, y, 3, state.size * 0.32, 0);
+  } else if (state.brush === 'glow'){
+    glowStroke(x, y);
+  } else {
+    grainStroke(x, y);
+  }
+}
+canvas.addEventListener('pointerdown', (e) => {
+  hideHint();
+  stopDemo();
+  canvas.setPointerCapture(e.pointerId);
+  pushUndo();
+  painting = true;
+  lastGlow = null;
+  const p = pointerPos(e);
+  lastPoint = p;
+  paintAt(p.x, p.y, false);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!painting) return;
+  const p = pointerPos(e);
+  // interpolate between last and current for smooth strokes
+  const dist = Math.hypot(p.x - lastPoint.x, p.y - lastPoint.y);
+  const steps = Math.max(1, Math.min(14, Math.floor(dist / 7)));
+  for (let i = 1; i <= steps; i++){
+    paintAt(
+      lastPoint.x + (p.x - lastPoint.x) * (i / steps),
+      lastPoint.y + (p.y - lastPoint.y) * (i / steps),
+      false
+    );
+  }
+  lastPoint = p;
+});
+function endStroke(){
+  painting = false;
+  lastGlow = null;
+}
+canvas.addEventListener('pointerup', endStroke);
+canvas.addEventListener('pointercancel', endStroke);
+
+/* ---------------- Surprise me / first-open demo ---------------- */
+let demoUntil = 0;
+let demoEmitter = null;
+let demoBrushCycle = 0;
+function startDemo(ms){
+  pushUndo();
+  demoUntil = performance.now() + ms;
+  const a = Math.random() * Math.PI * 2;
+  demoEmitter = {
+    x: W * (0.3 + Math.random() * 0.4),
+    y: H * (0.3 + Math.random() * 0.35),
+    ang: a,
+  };
+  demoBrushCycle = 0;
+}
+function stopDemo(){ demoUntil = 0; }
+function stepDemo(now){
+  if (!demoEmitter || now > demoUntil) return;
+  const e = demoEmitter;
+  // the emitter rides the current, wandering like a loose brush
+  const fa = fieldAngle(e.x, e.y);
+  e.ang += (fa - e.ang) * 0.06 + (Math.random() - 0.5) * 0.35;
+  e.x += Math.cos(e.ang) * 2.4;
+  e.y += Math.sin(e.ang) * 2.4;
+  if (e.x < W * 0.08) e.ang = 0;            if (e.x > W * 0.92) e.ang = Math.PI;
+  if (e.y < H * 0.10) e.ang = Math.PI / 2;  if (e.y > H * 0.82) e.ang = -Math.PI / 2;
+  e.x = Math.min(W * 0.95, Math.max(W * 0.05, e.x));
+  e.y = Math.min(H * 0.85, Math.max(H * 0.06, e.y));
+  demoBrushCycle++;
+  const phase = Math.floor(demoBrushCycle / 90) % 3; // rotate brush flavour
+  state.colorDrift += 0.004;
+  if (phase === 0){
+    spawnFlow(e.x, e.y, 4, state.size * 0.4, Math.random() * 0.2);
+  } else if (phase === 1){
+    const keep = state.brush; state.brush = 'glow'; glowStroke(e.x, e.y); state.brush = keep;
+  } else {
+    const keep = state.brush; state.brush = 'grain'; grainStroke(e.x, e.y); state.brush = keep;
+  }
+}
+
+/* ---------------- main loop ---------------- */
+let lastFrame = performance.now();
+function loop(now){
+  const dt = Math.min(50, now - lastFrame);
+  lastFrame = now;
+  fieldTime += (dt / 1000) * (0.25 + state.speed * 1.6);
+  if (stirBlend < 1){
+    stirBlend = Math.min(1, stirBlend + dt / 1400); // ~1.4s animated transition
+    if (stirBlend >= 1){ noiseA = noiseB; seedA = seedB; }
+  }
+  stepDemo(now);
+  stepParticles();
+  requestAnimationFrame(loop);
+}
+
+/* ---------------- toolbar wiring ---------------- */
+const toastEl = document.getElementById('toast');
+let toastTimer = 0;
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1900);
+}
+
+function markSeg(selector, attr, value){
+  document.querySelectorAll(selector).forEach(b => {
+    b.classList.toggle('active', b.dataset[attr] === value);
+  });
+}
+document.querySelectorAll('[data-brush]').forEach(b => {
+  b.addEventListener('click', () => {
+    state.brush = b.dataset.brush;
+    markSeg('[data-brush]', 'brush', state.brush);
+    saveSettings();
+  });
+});
+document.querySelectorAll('[data-sym]').forEach(b => {
+  b.addEventListener('click', () => {
+    state.symmetry = b.dataset.sym;
+    markSeg('[data-sym]', 'sym', state.symmetry);
+    saveSettings();
+    toast({ off:'Symmetry off', mirror:'Mirror symmetry', k6:'Kaleidoscope ×6', k12:'Kaleidoscope ×12' }[state.symmetry]);
+  });
+});
+
+// palettes
+const palWrap = document.getElementById('palettes');
+PALETTES.forEach((pal, i) => {
+  const d = document.createElement('button');
+  d.className = 'pal-dot' + (i === state.palette ? ' active' : '');
+  d.title = pal.name;
+  d.setAttribute('aria-label', pal.name);
+  d.style.background = `conic-gradient(${pal.colors.slice(0, 4).join(',')})`;
+  d.addEventListener('click', () => {
+    state.palette = i;
+    palWrap.querySelectorAll('.pal-dot').forEach((el, j) => el.classList.toggle('active', j === i));
+    saveSettings();
+    toast(pal.name);
+  });
+  palWrap.appendChild(d);
+});
+
+// sliders
+const sizeSlider = document.getElementById('sizeSlider');
+const flowSlider = document.getElementById('flowSlider');
+const speedSlider = document.getElementById('speedSlider');
+sizeSlider.value = state.size;
+flowSlider.value = Math.round(state.flow * 100);
+speedSlider.value = Math.round(state.speed * 100);
+sizeSlider.addEventListener('input', () => { state.size = +sizeSlider.value; saveSettings(); });
+flowSlider.addEventListener('input', () => { state.flow = +flowSlider.value / 100; saveSettings(); });
+speedSlider.addEventListener('input', () => { state.speed = +speedSlider.value / 100; saveSettings(); });
+
+// buttons
+document.getElementById('stirBtn').addEventListener('click', stir);
+document.getElementById('surpriseBtn').addEventListener('click', () => {
+  hideHint();
+  startDemo(4000);
+  toast('Painting on its own for 4 seconds…');
+});
+const confirmEl = document.getElementById('confirm');
+document.getElementById('clearBtn').addEventListener('click', () => confirmEl.classList.add('show'));
+document.getElementById('confirmNo').addEventListener('click', () => confirmEl.classList.remove('show'));
+document.getElementById('confirmYes').addEventListener('click', () => {
+  confirmEl.classList.remove('show');
+  pushUndo();
+  particles.length = 0;
+  paintBackground(ctx, canvas.width, canvas.height);
+  toast('Fresh canvas');
+});
+confirmEl.addEventListener('click', (e) => { if (e.target === confirmEl) confirmEl.classList.remove('show'); });
+
+document.getElementById('exportBtn').addEventListener('click', () => {
+  // Export = the exact pixels on the canvas, at full (device) resolution.
+  canvas.toBlob((blob) => {
+    if (!blob){ toast('Export failed — try again'); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'flowpaint-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast('PNG saved — full resolution');
+  }, 'image/png');
+});
+
+// keyboard shortcut: Cmd/Ctrl+Z
+window.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); doUndo(); }
+});
+
+/* ---------------- boot ---------------- */
+markSeg('[data-brush]', 'brush', state.brush);
+markSeg('[data-sym]', 'sym', state.symmetry);
+resize();
+requestAnimationFrame(loop);
+
+// First launch: run the auto-paint demo once so the canvas is alive,
+// with the "tap to paint" hint over it.
+let firstLaunch = false;
+try { firstLaunch = !localStorage.getItem('flowpaint_seen'); } catch(e){ firstLaunch = true; }
+if (firstLaunch){
+  try { localStorage.setItem('flowpaint_seen', '1'); } catch(e){ /* fine */ }
+  setTimeout(() => {
+    startDemo(4200);
+    hintEl.classList.add('show');
+    setTimeout(hideHint, 5200);
+  }, 450);
+}
+</script>
+</body>
+</html>
